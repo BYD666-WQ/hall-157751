@@ -7,7 +7,7 @@
     'https://raw.githubusercontent.com/BYD666-WQ/xingchen-caixun/main/'
   ];
   var CONFIG = window.LH_GAMES || [
-    { id:'newhk', name:'新港', provider:'主站', enabled:true, icon:'港', color:'#e6a62f', drawKey:'newhk', desc:'每日 21:34 · 主站新港' },
+    { id:'newhk', name:'新港', provider:'主站', enabled:true, icon:'港', color:'#e6a62f', drawKey:'newhk', desc:'每日 21:30 开始 · 21:33 公布' },
     { id:'newmo', name:'新澳', provider:'主站', enabled:true, icon:'澳', color:'#3d8ed0', drawKey:'newmo', desc:'每日 21:30 · 主站新澳' },
     { id:'hk', name:'香港', provider:'主站', enabled:true, icon:'香', color:'#d94b62', drawKey:'hk', desc:'周日 21:30 · 主站香港' },
     { id:'fast-airship-5', name:'幸运飞艇5分', provider:'快开', enabled:true, mock:true, period:'5分钟', periodSec:300, icon:'艇', color:'#4aa99d', drawKey:'mock', racing:true },
@@ -136,11 +136,12 @@
   }
   function timeCfg(cfg, key) {
     var d = (cfg && cfg.drawTimes && cfg.drawTimes[key]) || {};
-    var def = key === 'hk' ? { time: '21:30', days: [2,4,6] } : (key === 'newmo' ? { time: '21:30', days: [0,1,2,3,4,5,6] } : { time: '21:34', days: [0,1,2,3,4,5,6] });
+    if (key === 'newhk') d = Object.assign({},d,{time:(cfg && cfg.newhkCountdownTime) || '21:30'});
+    var def = key === 'hk' ? { time: '21:30', days: [2,4,6] } : (key === 'newmo' ? { time: '21:30', days: [0,1,2,3,4,5,6] } : { time: '21:30', days: [0,1,2,3,4,5,6] });
     var parts = String(d.time || def.time).split(':');
     var days = (d.days && d.days.length ? d.days : def.days).map(Number);
     if (key === 'hk' && days.length === 1 && days[0] === 0) days = [2,4,6];
-    return { time: String(d.time || def.time), hour: parseInt(parts[0], 10) || 0, minute: parseInt(parts[1], 10) || 0, days: days };
+    return { isNewHK:key === 'newhk', time: String(d.time || def.time), hour: parseInt(parts[0], 10) || 0, minute: parseInt(parts[1], 10) || 0, days: days };
   }
   function nextDrawAt(game, now) {
     if (!game) return null;
@@ -153,7 +154,20 @@
     }
     return null;
   }
+  function xgDisplayCountdown(game) {
+    var now = Date.now(), day = 86400000, offset = 28800000;
+    var start = Math.floor((now + offset) / day) * day - offset;
+    var target = start + 1290 * 60000;
+    var scheduled = Number(game.xgScheduled || game.mockNext) || 0;
+    if (now >= target) {
+      if (now < target + 180000 || (scheduled >= start && scheduled < start + day) || (!scheduled && now < target + 2700000)) return '等待公布';
+      target += day;
+    }
+    var left = Math.ceil((target - now) / 1000);
+    return pad(Math.floor(left / 3600)) + ':' + pad(Math.floor(left % 3600 / 60)) + ':' + pad(left % 60);
+  }
   function countdownText(game) {
+    if (game && (game.id === 'newhk' || (game.timeCfg && game.timeCfg.isNewHK) || (state.games && state.games.newhk === game))) return xgDisplayCountdown(game);
     if (!game) return '--:--:--';
     var d = game.mockNext ? new Date(game.mockNext) : nextDrawAt(game); if (!d) return '--:--:--';
     var left = Math.max(0, Math.floor((d.getTime() - Date.now()) / 1000));
@@ -261,6 +275,7 @@
       g.pending = false;
       g.timeCfg = timeCfg(state.config, id);
       var nextMs = Date.parse((nextD && nextD.visibleFrom) || (lastD ? x.nextVisibleFrom : (drawn ? x.nextVisibleFrom : x.visibleFrom)) || '') || 0;
+      if (id === 'newhk') g.xgScheduled = nextMs;
       g.mockNext = nextMs > Date.now() ? nextMs : 0;
       g.server = true;
       state.games[id] = g;
@@ -537,6 +552,7 @@
         g.nextIssue = d.issue;
         g.nextIssueLabel = String(d.issueLabel || d.nextIssueLabel || '').replace(/\s*期\s*$/, '');
         g.mockNext = d.closeAt ? Date.parse(d.closeAt) : 0;
+        if (id === 'newhk' && g.mockNext) g.xgScheduled = g.mockNext;
         if (!g.last.nums.length) {
           window.LotteryAPI.call('/history/' + encodeURIComponent(id) + '?limit=2&t=' + Date.now(), { method: 'GET' }).then(function (h) {
             var it = (h && h.items || [])[0];
@@ -670,7 +686,7 @@
       '<section class="detail-head"><span class="game-circle" style="--gc:' + def.color + '">' + def.icon + '</span><div><div class="page-kicker">' + def.name + ' · 实时数据</div><h1 class="page-title">' + def.name + '开奖</h1><div class="page-sub">' + esc(def.desc) + '</div></div></section>' +
       '<div class="detail-actions"><a class="action-btn action-primary" href="#/bet/' + id + '">立即投注</a><a class="action-btn action-ghost" href="#/rules">玩法说明</a></div>' +
       '<section class="detail-last"><div class="detail-label">上期开奖 <span>第 ' + shortIssue(last.issue) + ' 期</span></div><div class="detail-balls">' + balls(last.nums) + '</div><div class="wave-legend"><span><i class="r"></i>红波</span><span><i class="b"></i>蓝波</span><span><i class="g"></i>绿波</span><span class="special-legend">+ 后为特码</span></div></section>' +
-      '<section class="next-card"><div><span>下期开奖</span><b>第 ' + shortIssue(g.nextIssue) + ' 期</b><em>' + (intervalLabel(id) || (g.timeCfg && g.timeCfg.time) || '实时') + (id === 'hk' ? ' · 周日' : ' · 每日') + '</em></div><strong data-cd="' + id + '">' + countdownText(g) + '</strong></section>' +
+      '<section class="next-card"><div><span>下期开奖</span><b>第 ' + shortIssue(g.nextIssue) + ' 期</b><em>' + (id === 'newhk' ? '21:30 开始 · 21:33 公布' : intervalLabel(id) || (g.timeCfg && g.timeCfg.time) || '实时') + (id === 'hk' ? ' · 周日' : ' · 每日') + '</em></div><strong data-cd="' + id + '">' + countdownText(g) + '</strong></section>' +
       '<div class="section"><div class="section-head"><h2 class="section-title">波色 / 生肖统计</h2><span class="section-link">近 10 期</span></div><div class="trend-panel">' + gameStats(g) + '</div></div>' +
       '<div class="section"><div class="section-head"><h2 class="section-title">近 10 期开奖</h2><a class="section-link" href="#/history">全部记录 ›</a></div><div class="detail-history">' + rows + '</div></div>' +
       '<div class="mini-note">数据来自主站只读接口；号码、特码与开奖时间以主站为准。</div>';
@@ -1235,11 +1251,12 @@
   }
   function timeCfg(cfg, key) {
     var d = (cfg && cfg.drawTimes && cfg.drawTimes[key]) || {};
-    var def = key === 'hk' ? { time: '21:30', days: [2,4,6] } : (key === 'newmo' ? { time: '21:30', days: [0,1,2,3,4,5,6] } : { time: '21:34', days: [0,1,2,3,4,5,6] });
+    if (key === 'newhk') d = Object.assign({},d,{time:(cfg && cfg.newhkCountdownTime) || '21:30'});
+    var def = key === 'hk' ? { time: '21:30', days: [2,4,6] } : (key === 'newmo' ? { time: '21:30', days: [0,1,2,3,4,5,6] } : { time: '21:30', days: [0,1,2,3,4,5,6] });
     var parts = String(d.time || def.time).split(':');
     var days = (d.days && d.days.length ? d.days : def.days).map(Number);
     if (key === 'hk' && days.length === 1 && days[0] === 0) days = [2,4,6];
-    return { time: String(d.time || def.time), hour: parseInt(parts[0], 10) || 0, minute: parseInt(parts[1], 10) || 0, days: days };
+    return { isNewHK:key === 'newhk', time: String(d.time || def.time), hour: parseInt(parts[0], 10) || 0, minute: parseInt(parts[1], 10) || 0, days: days };
   }
   function nextDrawAt(game, now) {
     if (!game) return null;
@@ -1252,7 +1269,20 @@
     }
     return null;
   }
+  function xgDisplayCountdown(game) {
+    var now = Date.now(), day = 86400000, offset = 28800000;
+    var start = Math.floor((now + offset) / day) * day - offset;
+    var target = start + 1290 * 60000;
+    var scheduled = Number(game.xgScheduled || game.mockNext) || 0;
+    if (now >= target) {
+      if (now < target + 180000 || (scheduled >= start && scheduled < start + day) || (!scheduled && now < target + 2700000)) return '等待公布';
+      target += day;
+    }
+    var left = Math.ceil((target - now) / 1000);
+    return pad(Math.floor(left / 3600)) + ':' + pad(Math.floor(left % 3600 / 60)) + ':' + pad(left % 60);
+  }
   function countdownText(game) {
+    if (game && (game.id === 'newhk' || (game.timeCfg && game.timeCfg.isNewHK) || (state.games && state.games.newhk === game))) return xgDisplayCountdown(game);
     if (!game) return '--:--:--';
     var d = game.mockNext ? new Date(game.mockNext) : nextDrawAt(game); if (!d) return '--:--:--';
     var left = Math.max(0, Math.floor((d.getTime() - Date.now()) / 1000));
@@ -1425,7 +1455,7 @@
       '<section class="detail-head"><span class="game-circle" style="--gc:' + def.color + '">' + def.icon + '</span><div><div class="page-kicker">' + def.name + ' · 实时数据</div><h1 class="page-title">' + def.name + '开奖</h1><div class="page-sub">' + esc(def.desc) + '</div></div></section>' +
       '<div class="detail-actions"><a class="action-btn action-primary" href="#/bet/' + id + '">立即投注</a><a class="action-btn action-ghost" href="#/rules">玩法说明</a></div>' +
       '<section class="detail-last"><div class="detail-label">上期开奖 <span>第 ' + shortIssue(last.issue) + ' 期</span></div><div class="detail-balls">' + balls(last.nums) + '</div><div class="wave-legend"><span><i class="r"></i>红波</span><span><i class="b"></i>蓝波</span><span><i class="g"></i>绿波</span><span class="special-legend">+ 后为特码</span></div></section>' +
-      '<section class="next-card"><div><span>下期开奖</span><b>第 ' + shortIssue(g.nextIssue) + ' 期</b><em>' + (intervalLabel(id) || (g.timeCfg && g.timeCfg.time) || '实时') + (id === 'hk' ? ' · 周日' : ' · 每日') + '</em></div><strong data-cd="' + id + '">' + countdownText(g) + '</strong></section>' +
+      '<section class="next-card"><div><span>下期开奖</span><b>第 ' + shortIssue(g.nextIssue) + ' 期</b><em>' + (id === 'newhk' ? '21:30 开始 · 21:33 公布' : intervalLabel(id) || (g.timeCfg && g.timeCfg.time) || '实时') + (id === 'hk' ? ' · 周日' : ' · 每日') + '</em></div><strong data-cd="' + id + '">' + countdownText(g) + '</strong></section>' +
       '<div class="section"><div class="section-head"><h2 class="section-title">波色 / 生肖统计</h2><span class="section-link">近 10 期</span></div><div class="trend-panel">' + gameStats(g) + '</div></div>' +
       '<div class="section"><div class="section-head"><h2 class="section-title">近 10 期开奖</h2><a class="section-link" href="#/history">全部记录 ›</a></div><div class="detail-history">' + rows + '</div></div>' +
       '<div class="mini-note">数据来自主站只读接口；号码、特码与开奖时间以主站为准。</div>';
@@ -2273,7 +2303,7 @@
       '<div class="rr-issue" data-audit="title" data-hist-toggle="' + id + '">' + (/^(hk|newmo|newhk)$/.test(id) ? '上期 ' : '第 ') + shortIssue(last.issueLabel || last.issue) + ' 期开奖结果 <i class="hist-arrow">▾</i></div>' +
       '<div class="rr-nums six-rr-nums">' + balls + '</div>' +
       '<div class="rr-labels six-rr-labels">' + zods + '</div></div>' +
-      '<div class="rr-right" data-audit="timepanel"><div class="rr-next"><span data-audit="time-row">' + ((g && (g.nextIssueLabel || g.nextIssue)) || last.issue + 1) + ' 期' + (g && g.pending ? ' · 待开' : '') + '</span><span data-audit="time-row"><i>距开奖 ⏱</i></span></div><div class="rr-cd" data-audit="time-row" data-cd="' + id + '">' + countdownText(g) + '</div></div></div>';
+      '<div class="rr-right" data-audit="timepanel"><div class="rr-next"><span data-audit="time-row">' + ((g && (g.nextIssueLabel || g.nextIssue)) || last.issue + 1) + ' 期' + (g && g.pending ? ' · 待开' : '') + '</span><span data-audit="time-row"><i>' + (id === 'newhk' ? '21:30 开 · 21:33 公布' : '距开奖 ⏱') + '</i></span></div><div class="rr-cd" data-audit="time-row" data-cd="' + id + '">' + countdownText(g) + '</div></div></div>';
     var cats = SIX_CATS.map(function (c) { return '<button type="button" class="six-cat ' + (cat === c ? 'on' : '') + '" data-six-cat="' + c + '">' + c + '</button>'; }).join('');
     var main;
     if (cat === '特码') {
@@ -2631,7 +2661,8 @@
         var dg = state.games[betState.game] || {};
         var at = Number(dg.mockNext) || 0;
         if (!at && dg.timeCfg) { var nd = nextDrawAt(dg); at = nd ? nd.getTime() : 0; }
-        if (!at) dailyCd.textContent = '——';
+        if (dailyCd.getAttribute('data-cd') === 'newhk') dailyCd.textContent = xgDisplayCountdown(state.games.newhk || {});
+        else if (!at) dailyCd.textContent = '——';
         else {
           var dl = Math.max(0, Math.round((at - Date.now()) / 1000));
           var dh = Math.floor(dl / 3600), dm = Math.floor((dl % 3600) / 60), ds = dl % 60;
