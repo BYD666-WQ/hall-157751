@@ -410,11 +410,15 @@ addEventListener('hashchange',enhance);enhance()
  let feed
  function display(){
   if(document.hidden)return
-  const clock=document.querySelector('[data-cd="newhk"]')
+  const clock=document.querySelector('[data-cd="newhk"],[data-xg-clock="newhk"]')
   if(!clock)return
   const next=XG26.windowAt().next
   const sec=Math.max(0,Math.ceil((next-Date.now())/1000))
   const stamp=[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(v=>String(v).padStart(2,'0')).join(':')
+  if(clock.dataset.cd==='newhk'){
+   clock.dataset.xgClock='newhk'
+   clock.removeAttribute('data-cd')
+  }
   if(clock.textContent!==stamp)clock.textContent=stamp
   const group=clock.closest('[data-audit="head-wrap"]')||document.querySelector('[data-audit="head-wrap"]')
   const row=feed?.history?.[0]
@@ -424,7 +428,7 @@ addEventListener('hashchange',enhance);enhance()
   const labels=group.querySelectorAll('[data-audit="label"]')
   const title=group.querySelector('[data-audit="title"]')
   const n=XG26.feed(feed)
-  if(title)title.textContent='第 '+row.issue+' 期开奖结果'
+  if(title?.firstChild?.nodeType===3)title.firstChild.nodeValue='第 '+row.issue+' 期开奖结果 '
   boxes.forEach((el,i)=>{
    const b=row.nums[i]
    el.textContent=i<n?b.c:'?'
