@@ -25,7 +25,91 @@
 @keyframes swap23{0%,42%{transform:none;opacity:1}50%,93%{transform:translateY(-104%);opacity:0}94%{transform:translateY(100%);opacity:0}100%{transform:none;opacity:1}}
 @keyframes glint23{0%,66%{transform:translateX(-110%)}100%{transform:translateX(110%)}}
 @media(prefers-reduced-motion:reduce){.s23>a i,.s23>a:after{animation:none}}
-</style></head>
+</style><script id="xg-clock-26">
+// Same public clock and per-issue reveal timeline on every New HK board.
+window.XG26=(()=>{
+ const day=86400000,offset=28800000,all=[0,1,2,3,4,5,6]
+ let config={},rule={time:'21:33',days:all},active=null,latest=0,refreshAt=0
+ const int=(v,d,min=1)=>Number.isInteger(+v)&&+v>=min&&+v<=120?+v:d
+ function timeline(issue,start,settings=config){
+  const r=(start<Date.parse(settings.revealUpdatedAt)&&settings.previousReveal)||settings.reveal||{}
+  const lo=int(r.min,8),hi=int(r.max,15),extra=int(r.specialExtra,5,0)
+  let seed=1
+  for(const c of String(Math.floor((start+offset)/day))+'/'+String(+String(issue).slice(-3)))seed=(Math.imul(seed,31)+c.charCodeAt(0))>>>0
+  const out=[0]
+  for(let i=1;i<7;i++){
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0
+   const gap=r.mode==='random'?Math.min(lo,hi)+Math.floor(seed/4294967296*(Math.abs(hi-lo)+1)):int(r.seconds,10)
+   out.push(out[i-1]+1000*(gap+(i===6?extra:0)))
+  }
+  return out
+ }
+ function apply(cfg){
+  const r=cfg?.drawTimes?.newhk
+  if(!r||!/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)||!Array.isArray(r.days)||!r.days.length||!r.days.every(d=>Number.isInteger(d)&&d>=0&&d<7))return
+  config=cfg;rule=r
+ }
+ function windowAt(t=Date.now()){
+  const [h,m]=rule.time.split(':').map(Number)
+  const today=Math.floor((t+offset)/day)*day-offset+(60*h+m)*60000
+  let prev=0,next=0
+  for(let i=-7;i<=7;i++){
+   const at=today+i*day
+   if(!rule.days.includes(new Date(at+offset).getUTCDay()))continue
+   if(at<=t)prev=at
+   else {next=at;break}
+  }
+  return {prev,next}
+ }
+ function count(issue,at){
+  if(!Number.isFinite(at)||at<=0)return 7
+  const now=Date.now()
+  if(now<at)return 0
+  latest=Math.max(latest,at)
+  if(now-at>840000)return 7
+  if(!active||active.at!==at){
+   if(active&&active.at>at)return 7
+   active={at,tl:timeline(issue,at),seen:0}
+  }
+  active.seen=active.tl.filter(x=>now>=at+x).length
+  return active.seen
+ }
+ function feed(md){
+  const r=md?.history?.find(h=>h?.nums?.length===7&&h.publishedAt&&h.visibleFrom)
+  if(!r)return 7
+  return count(r.issue,Math.max(Date.parse(r.publishedAt),Date.parse(r.visibleFrom)))
+ }
+ function view(nums,n){
+  return n===7?nums:nums.map((x,i)=>i<n?x:{c:'?',z:'?',color:'waiting'})
+ }
+ function watch(paint,load){
+  function tick(){
+   if(document.hidden)return
+   const t=Date.now(),{prev}=windowAt(t)
+   if(active&&active.seen<7&&t>=active.at+active.tl[active.seen]){
+    active.seen=active.tl.filter(x=>t>=active.at+x).length
+    paint()
+   }
+   if(t>=refreshAt&&latest<prev&&t-prev<180000){
+    refreshAt=t+(t-prev<60000?1800:6000)
+    Promise.resolve(load()).catch(()=>{})
+   }
+  }
+  setInterval(tick,250)
+  document.addEventListener('visibilitychange',tick)
+ }
+ async function read(){
+  try{
+   const r=await fetch('https://789012.com/data/site-config.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(5000)})
+   if(r.ok)apply(await r.json())
+  }catch{}
+  return {...config,drawTimes:{...config.drawTimes,newhk:rule},newhkCountdownTime:rule.time}
+ }
+ return {apply,read,count,view,timeline,watch,windowAt,feed,get rule(){return rule}}
+})()
+
+
+</script></head>
 <body>
 
 <svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -320,6 +404,47 @@ const mo=new MutationObserver(list=>{
 })
 mo.observe(document.body,{subtree:true,childList:true})
 addEventListener('hashchange',enhance);enhance()
+})()
+</script><script>// Only update the public New HK countdown and seven display cells.
+(()=>{
+ let feed
+ function display(){
+  if(document.hidden)return
+  const clock=document.querySelector('[data-cd="newhk"]')
+  if(!clock)return
+  const next=XG26.windowAt().next
+  const sec=Math.max(0,Math.ceil((next-Date.now())/1000))
+  const stamp=[Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(v=>String(v).padStart(2,'0')).join(':')
+  if(clock.textContent!==stamp)clock.textContent=stamp
+  const group=clock.closest('[data-audit="head-wrap"]')||document.querySelector('[data-audit="head-wrap"]')
+  const row=feed?.history?.[0]
+  if(!row||!group)return
+  const boxes=group.querySelectorAll('[data-audit="num"]')
+  if(boxes.length!==7)return
+  const labels=group.querySelectorAll('[data-audit="label"]')
+  const title=group.querySelector('[data-audit="title"]')
+  const n=XG26.feed(feed)
+  if(title)title.textContent='第 '+row.issue+' 期开奖结果'
+  boxes.forEach((el,i)=>{
+   const b=row.nums[i]
+   el.textContent=i<n?b.c:'?'
+   el.style.background=i<n?({'红':'#e23a3a','蓝':'#1f6feb','绿':'#1fa85c'}[b.color]||'#888'):'#888'
+   if(labels[i])labels[i].textContent=i<n?b.z:'?'
+  })
+ }
+ async function read(){
+  try{
+   const [r]=await Promise.all([fetch('https://789012.com/data/manual-draw.json?t='+Date.now(),{cache:'no-store'}),XG26.read()])
+   const input=await r.json(),q=input.history?.[0]
+   if(q?.nums?.length===7&&new Set(q.nums.map(b=>Number(b.c))).size===7&&q.nums.every(b=>Number.isInteger(+b.c)&&+b.c>0&&+b.c<50)&&Date.parse(q.publishedAt)<=Date.now()&&Date.parse(q.visibleFrom)<=Date.now()){
+    feed=input;XG26.feed(feed);display()
+   }
+  }catch{}
+ }
+ XG26.watch(display,read)
+ read()
+ setInterval(()=>{if(!document.hidden)read()},30000)
+ setInterval(display,500)
 })()
 </script></body>
 </html>
